@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>스마트 문서 자동 분류기</title>
+    <style>
+        :root {
+            --primary: #10B981;
+            --primary-hover: #059669;
+            --bg: #F3F4F6;
+            --card-bg: #FFFFFF;
+            --text-dark: #111827;
+            --text-light: #6B7280;
+            --border: #D1D5DB;
+            --bizcard-color: #3B82F6;
+            --receipt-color: #F59E0B;
+        }
+
+        body {
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: var(--bg);
+            color: var(--text-dark);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .header h1 {
+            color: var(--primary);
+            margin-bottom: 5px;
+        }
+
+        .header p {
+            color: var(--text-light);
+            margin: 0;
+        }
+
+        .container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            max-width: 1000px;
+            width: 100%;
+            justify-content: center;
+        }
+
+        .panel {
+            background: var(--card-bg);
+            border-radius: 12px;
+            padding: 25px;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+            flex: 1;
+            min-width: 300px;
+        }
+
+        .upload-area {
+            border: 2px dashed var(--border);
+            border-radius: 8px;
+            height: 250px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.2s;
+            margin-bottom: 20px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .upload-area:hover {
+            border-color: var(--primary);
+            background-color: #ECFDF5;
+        }
+
+        #preview-img {
+            max-width: 100%;
+            max-height: 100%;
+            display: none;
+            z-index: 10;
+        }
+
+        .upload-content {
+            position: absolute;
+            text-align: center;
+            z-index: 1; /* 이미지 아래로 */
+        }
+
+        .upload-content.hide {
+            display: none;
+        }
+
+        .btn {
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            padding: 12px;
+            font-size: 16px;
+            font-weight: bold;
+            border-radius: 6px;
+            cursor: pointer;
+            width: 100%;
+            transition: background 0.2s;
+        }
+
+        .btn:hover { background-color: var(--primary-hover); }
+        .btn:disabled { background-color: #9CA3AF; cursor: not-allowed; }
+
+        .result-panel {
+            display: none;
+            flex-direction: column;
+        }
+
+        .tag {
+            display: inline-block;
+            padding: 5px 12px;
+            border-radius: 16px;
+            font-weight: bold;
+            font-size: 14px;
+            margin-bottom: 15px;
+            color: white;
+            background-color: #6B7280;
+        }
+
+        .tag.bizcard { background-color: var(--bizcard-color); }
+        .tag.receipt { background-color: var(--receipt-color); }
+
+        .info-card {
+            background: #F9FAFB;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 15px;
+        }
+
+        .info-row {
+            display: flex;
+            margin-bottom: 10px;
+            border-bottom: 1px dashed #E5E7EB;
+            padding-bottom: 5px;
+        }
+
+        .info-row:last-child {
+            margin-bottom: 0;
+            border-bottom: none;
+            padding-bottom: 0;
+        }
+
+        .info-label {
+            font-weight: bold;
+            color: var(--text-light);
+            width: 120px;
+            flex-shrink: 0;
+        }
+
+        .info-value {
+            font-weight: 500;
+            word-break: break-all;
+        }
+
+        .raw-text {
+            font-size: 12px;
+            color: #9ca3af;
+            background: #f3f4f6;
+            padding: 10px;
+            border-radius: 6px;
+            max-height: 100px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+        }
+
+        #loading {
+            text-align: center;
+            color: var(--primary);
+            font-weight: bold;
+            margin-bottom: 10px;
+            display: none;
+        }
+
+        .score-bar {
+            height: 8px;
+            border-radius: 4px;
+            background: #E5E7EB;
+            margin-top: 5px;
+            overflow: hidden;
+            display: flex;
+        }
+
+        .score-bizcard { background: var(--bizcard-color); height: 100%; }
+        .score-receipt { background: var(--receipt-color); height: 100%; }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>📄 스마트 문서 분류 및 정보 추출</h1>
+    <p>어지러운 영수증과 명함, 이제 AI에게 맡기고 찍어만 올리세요!</p>
+</div>
+
+<div class="container">
+    <!-- 좌측: 업로드 패널 -->
+    <div class="panel">
+        <h3>1. 이미지 선택</h3>
+        <div class="upload-area" id="upload-area" onclick="document.getElementById('file-input').click()">
+            <img id="preview-img" alt="미리보기">
+            <div class="upload-content" id="upload-content">
+                <div style="font-size: 40px; margin-bottom: 10px;">📸</div>
+                <div style="font-weight: bold; color: var(--text-light);">명함이나 영수증을 올려주세요</div>
+            </div>
+        </div>
+        <input type="file" id="file-input" style="display: none;" accept="image/*">
+        
+        <div id="loading">AI가 문서를 꼼꼼히 읽고 있습니다... 🧐 (약 2~4초 소요)</div>
+        <button id="submit-btn" class="btn" disabled>분석 시작</button>
+    </div>
+
+    <!-- 우측: 결과 패널 -->
+    <div class="panel result-panel" id="result-panel">
+        <h3 style="margin-top:0;">2. 분석 결과</h3>
+        
+        <!-- 문서 종류 메인 알림 -->
+        <div id="doc-type-alert" style="padding: 15px; border-radius: 8px; margin-bottom: 20px; text-align: center; font-size: 1.2rem; font-weight: bold;">
+            이 문서는 <span id="doc-type-text" style="font-size: 1.5rem; text-decoration: underline;">가져오는 중</span> 입니다!
+        </div>
+        
+        <!-- 점수 그래프 -->
+        <div style="margin: 5px 0 20px 0;">
+            <div style="display: flex; justify-content: space-between; font-size: 12px; color: var(--text-light);">
+                <span>명함 확률</span>
+                <span>영수증 확률</span>
+            </div>
+            <div class="score-bar">
+                <div id="biz-bar" class="score-bizcard" style="width: 50%;"></div>
+                <div id="rec-bar" class="score-receipt" style="width: 50%;"></div>
+            </div>
+        </div>
+
+        <h4>📌 추출된 핵심 정보</h4>
+        <div class="info-card" id="extracted-info-container">
+            <!-- 추출 정보가 여기에 동적으로 들어갑니다 -->
+        </div>
+
+        <div style="margin-top: 20px;">
+            <h4 style="margin-bottom: 5px; color: #6B7280; font-size: 13px;">AI가 판독한 텍스트 원문 (OCR)</h4>
+            <div class="raw-text" id="raw-text-preview">
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const fileInput = document.getElementById('file-input');
+    const uploadArea = document.getElementById('upload-area');
+    const previewImg = document.getElementById('preview-img');
+    const uploadContent = document.getElementById('upload-content');
+    const submitBtn = document.getElementById('submit-btn');
+    const loading = document.getElementById('loading');
+    const resultPanel = document.getElementById('result-panel');
+    const docTypeBadge = document.getElementById('doc-type-badge');
+    const extractedInfoContainer = document.getElementById('extracted-info-container');
+    const rawTextPreview = document.getElementById('raw-text-preview');
+    
+    let currentFile = null;
+
+    fileInput.addEventListener('change', (e) => {
+        if(e.target.files.length > 0) {
+            handleFile(e.target.files[0]);
+        }
+    });
+
+    uploadArea.addEventListener('dragover', e => { e.preventDefault(); uploadArea.style.borderColor = '#10B981'; });
+    uploadArea.addEventListener('dragleave', e => { e.preventDefault(); uploadArea.style.borderColor = '#D1D5DB'; });
+    uploadArea.addEventListener('drop', e => {
+        e.preventDefault(); 
+        uploadArea.style.borderColor = '#D1D5DB';
+        if(e.dataTransfer.files.length > 0) handleFile(e.dataTransfer.files[0]);
+    });
+
+    function handleFile(file) {
+        currentFile = file;
+        submitBtn.disabled = false;
+        
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            previewImg.src = e.target.result;
+            previewImg.style.display = 'block';
+            uploadContent.classList.add('hide');
+        };
+        reader.readAsDataURL(file);
+        
+        // 결과 패널 초기화
+        resultPanel.style.display = 'none';
+    }
+
+    submitBtn.addEventListener('click', async () => {
+        if(!currentFile) return;
+
+        submitBtn.disabled = true;
+        loading.style.display = 'block';
+        resultPanel.style.display = 'none';
+
+        const formData = new FormData();
+        formData.append('file', currentFile);
+
+        try {
+            const response = await fetch('/api/smart-doc', {
+                method: 'POST',
+                body: formData
+            });
+
+            if(!response.ok) throw new Error("서버 오류가 발생했습니다.");
+            
+            const data = await response.json();
+            
+            // 종류 명확히 표시
+            const docTypeText = document.getElementById('doc-type-text');
+            const docTypeAlert = document.getElementById('doc-type-alert');
+            
+            docTypeText.textContent = data.doc_type;
+            
+            if (data.doc_type === '명함') {
+                docTypeAlert.style.backgroundColor = '#EFF6FF';
+                docTypeAlert.style.color = '#1E3A8A';
+                docTypeAlert.style.border = '2px solid #BFDBFE';
+                docTypeText.style.color = 'var(--bizcard-color)';
+            } else if (data.doc_type === '영수증') {
+                docTypeAlert.style.backgroundColor = '#FFFBEB';
+                docTypeAlert.style.color = '#92400E';
+                docTypeAlert.style.border = '2px solid #FDE68A';
+                docTypeText.style.color = 'var(--receipt-color)';
+            } else {
+                docTypeAlert.style.backgroundColor = '#F3F4F6';
+                docTypeAlert.style.color = '#374151';
+                docTypeAlert.style.border = '2px solid #D1D5DB';
+                docTypeText.style.color = '#4B5563';
+            }
+
+            // 그래프 그리기
+            const totalScore = data.bizcard_score + data.receipt_score || 1; // 0방지
+            document.getElementById('biz-bar').style.width = `${(data.bizcard_score / totalScore) * 100}%`;
+            document.getElementById('rec-bar').style.width = `${(data.receipt_score / totalScore) * 100}%`;
+
+            // 속성 렌더링
+            extractedInfoContainer.innerHTML = '';
+            for (const [key, value] of Object.entries(data.extracted_info)) {
+                let valStr = value;
+                // 리스트 형태면 줄바꿈(엔터) 처리로 가독성 향상
+                if (Array.isArray(value)) {
+                    valStr = value.length > 0 ? value.join('<br>➖ ') : '없음';
+                    if (value.length > 0) valStr = '➖ ' + valStr; // 첫 항목 앞에도 기호
+                }
+
+                extractedInfoContainer.innerHTML += `
+                    <div class="info-row">
+                        <div class="info-label">${key}</div>
+                        <div class="info-value" style="color: ${key.includes('금액') ? '#EF4444' : 'inherit'}">${valStr}</div>
+                    </div>
+                `;
+            }
+
+            rawTextPreview.textContent = data.full_text_preview;
+            resultPanel.style.display = 'flex';
+            
+        } catch (error) {
+            alert(error.message);
+        } finally {
+            submitBtn.disabled = false;
+            loading.style.display = 'none';
+        }
+    });
+</script>
+
+</body>
+</html>

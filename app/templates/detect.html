@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>객체 탐지 AI 웹 테스트</title>
+    <style>
+        :root {
+            --primary: #4F46E5;
+            --primary-hover: #4338CA;
+            --bg: #F9FAFB;
+            --text: #1F2937;
+            --border: #E5E7EB;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .container {
+            max-width: 900px;
+            width: 100%;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+        h1 {
+            text-align: center;
+            color: var(--primary);
+            margin-top: 0;
+        }
+        .upload-area {
+            border: 2px dashed var(--border);
+            border-radius: 8px;
+            padding: 40px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+            margin-bottom: 20px;
+        }
+        .upload-area:hover {
+            border-color: var(--primary);
+            background-color: #EEF2FF;
+        }
+        #file-input {
+            display: none;
+        }
+        .btn {
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            font-size: 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background 0.2s;
+            display: block;
+            width: 100%;
+            margin-top: 20px;
+        }
+        .btn:hover {
+            background-color: var(--primary-hover);
+        }
+        .btn:disabled {
+            background-color: #9CA3AF;
+            cursor: not-allowed;
+        }
+        
+        .result-container {
+            display: none;
+            margin-top: 30px;
+            flex-direction: column;
+            align-items: center;
+        }
+        .image-wrapper {
+            position: relative;
+            display: inline-block;
+            max-width: 100%;
+        }
+        #preview-img {
+            max-width: 100%;
+            max-height: 500px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            display: block;
+        }
+        .bounding-box {
+            position: absolute;
+            border: 3px solid #ff0000;
+            box-sizing: border-box;
+            pointer-events: none; /* 클릭 방지 */
+            box-shadow: 0 0 4px rgba(0,0,0,0.5) inset, 0 0 4px rgba(0,0,0,0.5);
+            transition: all 0.3s;
+        }
+        .bbox-label {
+            position: absolute;
+            top: -24px;
+            left: -3px;
+            background-color: #ff0000;
+            color: white;
+            font-size: 13px;
+            font-weight: bold;
+            padding: 2px 6px;
+            border-radius: 4px 4px 0 0;
+            white-space: nowrap;
+            z-index: 10;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+        
+        .loading {
+            display: none;
+            margin: 20px 0;
+            text-align: center;
+            color: var(--primary);
+            font-weight: bold;
+        }
+        
+        .info-panel {
+            margin-top: 20px;
+            width: 100%;
+            padding: 15px;
+            background: #F3F4F6;
+            border-radius: 8px;
+            display: flex;
+            justify-content: space-between;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🔍 AI 객체 탐지 테스트 (SSDLite)</h1>
+    
+    <div class="upload-area" id="upload-area" onclick="document.getElementById('file-input').click()">
+        <p style="font-size: 1.2rem; color: #6B7280; margin: 0;">📤 여기를 클릭하여 이미지를 업로드하세요</p>
+        <p style="font-size: 0.9rem; color: #9CA3AF; margin-top: 8px;">JPG, PNG, JPEG 형식 지원</p>
+    </div>
+    <input type="file" id="file-input" accept="image/*">
+    
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+        <label for="threshold" style="font-weight: bold;">신뢰도 임계값: <span id="threshold-val">0.5</span></label>
+        <input type="range" id="threshold" min="0.1" max="1.0" step="0.05" value="0.5" style="width: 200px;">
+    </div>
+    
+    <button id="submit-btn" class="btn" disabled>객체 탐지 실행</button>
+    <div class="loading" id="loading">주피터가 AI 분석을 진행 중입니다... ⏳</div>
+
+    <div class="result-container" id="result-container">
+        <h3>✨ 탐지 결과</h3>
+        
+        <div class="image-wrapper" id="image-wrapper">
+            <img id="preview-img" src="" alt="미리보기">
+            <!-- 바운딩 박스가 여기에 동적으로 추가됩니다 -->
+        </div>
+
+        <div class="info-panel" id="info-panel">
+            <div><strong>탐지된 객체:</strong> <span id="detect-cnt">0</span>개</div>
+            <div><strong>처리 시간:</strong> <span id="infer-time">0</span> ms</div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const fileInput = document.getElementById('file-input');
+    const uploadArea = document.getElementById('upload-area');
+    const submitBtn = document.getElementById('submit-btn');
+    const previewImg = document.getElementById('preview-img');
+    const resultContainer = document.getElementById('result-container');
+    const imageWrapper = document.getElementById('image-wrapper');
+    const loading = document.getElementById('loading');
+    const thresholdInput = document.getElementById('threshold');
+    const thresholdVal = document.getElementById('threshold-val');
+    
+    let currentImageFile = null;
+    let originalImageWidth = 0;
+    let originalImageHeight = 0;
+
+    // 임계값 슬라이더 이벤트
+    thresholdInput.addEventListener('input', (e) => {
+        thresholdVal.textContent = parseFloat(e.target.value).toFixed(2);
+    });
+
+    // 파일 선택 이벤트
+    fileInput.addEventListener('change', (e) => {
+        if(e.target.files.length > 0) {
+            handleFile(e.target.files[0]);
+        }
+    });
+
+    // 드래그 앤 드롭 지원
+    uploadArea.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        uploadArea.style.borderColor = '#4F46E5';
+        uploadArea.style.backgroundColor = '#EEF2FF';
+    });
+    uploadArea.addEventListener('dragleave', (e) => {
+        e.preventDefault();
+        uploadArea.style.borderColor = '#E5E7EB';
+        uploadArea.style.backgroundColor = 'transparent';
+    });
+    uploadArea.addEventListener('drop', (e) => {
+        e.preventDefault();
+        uploadArea.style.borderColor = '#E5E7EB';
+        uploadArea.style.backgroundColor = 'transparent';
+        if(e.dataTransfer.files.length > 0) {
+            handleFile(e.dataTransfer.files[0]);
+        }
+    });
+
+    function handleFile(file) {
+        currentImageFile = file;
+        uploadArea.innerHTML = `<p style="font-weight: bold; color: #4F46E5;">✅ ${file.name}</p>`;
+        submitBtn.disabled = false;
+        
+        // 미리보기 로드 및 원본 해상도 저장
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            previewImg.src = e.target.result;
+            // 새 이미지 로드 후 크기 계산
+            previewImg.onload = () => {
+                originalImageWidth = previewImg.naturalWidth;
+                originalImageHeight = previewImg.naturalHeight;
+            }
+        };
+        reader.readAsDataURL(file);
+        
+        // 이전 결과 초기화
+        resultContainer.style.display = 'flex';
+        clearBoundingBoxes();
+    }
+
+    function clearBoundingBoxes() {
+        const boxes = document.querySelectorAll('.bounding-box');
+        boxes.forEach(box => box.remove());
+    }
+
+    // 서버에 API 요청
+    submitBtn.addEventListener('click', async () => {
+        if(!currentImageFile) return;
+
+        submitBtn.disabled = true;
+        loading.style.display = 'block';
+        clearBoundingBoxes();
+
+        const formData = new FormData();
+        formData.append('file', currentImageFile);
+        
+        const url = `/detect?score_threshold=${thresholdInput.value}`;
+
+        try {
+            const response = await fetch(url, {
+                method: 'POST',
+                body: formData
+            });
+
+            if(!response.ok) throw new Error("API 요청 실패");
+
+            const data = await response.json();
+            
+            document.getElementById('detect-cnt').textContent = data.count;
+            document.getElementById('infer-time').textContent = data.inference_time_ms;
+            
+            drawBoundingBoxes(data.detections);
+            
+        } catch (error) {
+            alert("오류가 발생했습니다: " + error.message);
+        } finally {
+            submitBtn.disabled = false;
+            loading.style.display = 'none';
+        }
+    });
+
+    // 바운딩 박스 그리기
+    function drawBoundingBoxes(detections) {
+        // 현재 브라우저에 표시된 이미지의 렌더링 사이즈
+        const displayWidth = previewImg.width;
+        const displayHeight = previewImg.height;
+        
+        // 원본 해상도와 렌더링 사이즈 간의 크기 비율
+        const scaleX = displayWidth / originalImageWidth;
+        const scaleY = displayHeight / originalImageHeight;
+        
+        // 여러 색상 팔레트
+        const colors = ['#FF3B30', '#4CD964', '#007AFF', '#FF9500', '#5856D6', '#FF2D55'];
+
+        detections.forEach((det, idx) => {
+            const color = colors[idx % colors.length];
+            const bbox = det.bbox;
+            
+            // 비율에 맞게 좌표 변환
+            const left = bbox.x1 * scaleX;
+            const top = bbox.y1 * scaleY;
+            const width = (bbox.x2 - bbox.x1) * scaleX;
+            const height = (bbox.y2 - bbox.y1) * scaleY;
+            
+            const boxDiv = document.createElement('div');
+            boxDiv.className = 'bounding-box';
+            boxDiv.style.left = `${left}px`;
+            boxDiv.style.top = `${top}px`;
+            boxDiv.style.width = `${width}px`;
+            boxDiv.style.height = `${height}px`;
+            boxDiv.style.borderColor = color;
+            
+            const labelDiv = document.createElement('div');
+            labelDiv.className = 'bbox-label';
+            labelDiv.style.backgroundColor = color;
+            labelDiv.textContent = `${det.class_name} (${(det.confidence * 100).toFixed(1)}%)`;
+            
+            boxDiv.appendChild(labelDiv);
+            imageWrapper.appendChild(boxDiv);
+        });
+    }
+
+    // 윈도우 크기 변경 시 바운딩 박스를 다시 그리기 위한 처리
+    // 여기서는 간단히 박스를 지우는 방향으로 처리함 (새로 탐지 필요)
+    window.addEventListener('resize', () => {
+        if(document.querySelectorAll('.bounding-box').length > 0) {
+            // 박스가 일그러지는 것을 방지
+            clearBoundingBoxes();
+            alert("레이아웃이 변경되어 시각화가 초기화되었습니다. 다시 실행을 눌러주세요.");
+        }
+    });
+</script>
+
+</body>
+</html>
